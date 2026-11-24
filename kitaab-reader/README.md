@@ -6,7 +6,9 @@ A Kindle-style Android app for reading your own PDFs like books.
 
 - **Library**: add PDFs from your phone (one or many at once). Each book shows its cover, how far you have read, and when you last read it. Search, sort, rename and remove books.
 - **Continue reading**: the home screen opens with the book you were reading, at the page you left.
-- **Reading**: swipe or tap the left/right edge to turn pages, or switch to scrolling down. Tap the middle for the menu. Pinch to zoom.
+- **Turning pages like paper**: drag a page from its edge and the corner curls over, showing the back of the page and the next page underneath, with shadows. Tap the left/right edge for a full turn. Slide and Scroll modes are there too. Tap the middle for the menu. Pinch to zoom.
+- **Fit text to screen**: trims each page's empty white margins so the words fill the screen.
+- **Page preview**: drag the page slider and a small picture of that page shows above it.
 - **Themes**: Day, Sepia and Night (recolours the page itself, easy on the eyes at night).
 - **Bookmarks** and **go to page**, plus a page slider.
 - Volume buttons turn pages, the screen stays on while reading, and the system bars hide for full-screen reading.

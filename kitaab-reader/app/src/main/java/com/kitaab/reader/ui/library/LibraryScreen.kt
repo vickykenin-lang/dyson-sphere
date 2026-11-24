@@ -8,6 +8,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.sp
+import com.kitaab.reader.ui.theme.Amber
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -101,6 +110,7 @@ import kotlinx.coroutines.withContext
 fun LibraryScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
     val books by vm.library.books.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf(Shelf.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     var menuFor by remember { mutableStateOf<Book?>(null) }
     var renaming by remember { mutableStateOf<Book?>(null) }
@@ -111,9 +121,9 @@ fun LibraryScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
     }
     val pickPdf = { picker.launch(arrayOf("application/pdf")) }
 
-    val shown = remember(books, query, vm.sort) {
+    val shown = remember(books, query, vm.sort, filter) {
         val q = query.trim()
-        books.filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) }
+        books.filter { (q.isEmpty() || it.title.contains(q, ignoreCase = true)) && filter.accepts(it) }
             .let { list ->
                 when (vm.sort) {
                     SortOrder.RECENT -> list.sortedByDescending { maxOf(it.lastOpenedAt, it.addedAt) }
@@ -134,7 +144,12 @@ fun LibraryScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
                 SearchBar(query, onQuery = { query = it }, onClose = { searching = false; query = "" })
             } else {
                 TopAppBar(
-                    title = { Text("Kitaab", style = MaterialTheme.typography.headlineSmall) },
+                    title = {
+                        Column {
+                            Text(greeting(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
+                            Text("Your library", style = MaterialTheme.typography.headlineSmall)
+                        }
+                    },
                     actions = {
                         if (books.isNotEmpty()) {
                             IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search") }
@@ -175,11 +190,21 @@ fun LibraryScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
                         }
                     }
                     item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
-                        Text(
-                            if (query.isBlank()) "Library · ${books.size}" else "${shown.size} found",
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val check: @Composable () -> Unit = { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) }
+                            Shelf.entries.forEach { f ->
+                                val n = books.count { f.accepts(it) }
+                                FilterChip(
+                                    selected = filter == f,
+                                    onClick = { filter = f },
+                                    label = { Text("${f.label}  $n") },
+                                    leadingIcon = if (filter == f) check else null,
+                                )
+                            }
+                        }
                     }
                     items(shown, key = { it.id }) { book ->
                         Box {
@@ -206,7 +231,7 @@ fun LibraryScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
                     if (shown.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Text(
-                                "No book matches “$query”.",
+                                if (query.isNotBlank()) "No book matches “$query”." else "Nothing here yet.",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 24.dp),
                             )
@@ -315,28 +340,49 @@ private fun EmptyShelf(onAdd: () -> Unit, busy: Boolean) {
 private fun ContinueCard(library: Library, book: Book, onOpen: () -> Unit) {
     Card(
         onClick = onOpen,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(library, book, Modifier.width(76.dp))
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Continue reading", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
-                Spacer(Modifier.height(4.dp))
-                Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(10.dp))
-                ProgressLine(book.progress)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Page ${book.lastPage + 1} of ${book.pageCount} · ${(book.progress * 100).toInt()}%",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                FilledTonalButton(onClick = onOpen, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
-                    Text("Resume")
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(listOf(Color(0xFF1F3A5F), Color(0xFF2E5486), Color(0xFF3B4F7A)))),
+        ) {
+            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Cover(library, book, Modifier.width(92.dp))
+                Spacer(Modifier.width(18.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("CONTINUE READING", style = MaterialTheme.typography.labelMedium, color = Amber, letterSpacing = 1.2.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(book.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(
+                        progress = { book.progress },
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                        color = Amber,
+                        trackColor = Color.White.copy(alpha = 0.18f),
+                        strokeCap = StrokeCap.Round,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val left = book.pageCount - book.lastPage - 1
+                    Text(
+                        "Page ${book.lastPage + 1} of ${book.pageCount} · $left pages left",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.75f),
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = onOpen,
+                        colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Color(0xFF2C1A00)),
+                        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Resume", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
@@ -351,7 +397,15 @@ private fun BookTile(library: Library, book: Book, onOpen: () -> Unit, onLongPre
             .clip(RoundedCornerShape(8.dp))
             .combinedClickable(onClick = onOpen, onLongClick = onLongPress, onLongClickLabel = "Book options"),
     ) {
-        Cover(library, book, Modifier.fillMaxWidth())
+        Cover(library, book, Modifier.fillMaxWidth()) {
+            when {
+                book.lastOpenedAt == 0L -> Badge("NEW", Amber, Color(0xFF2C1A00), Modifier.align(Alignment.TopEnd).padding(6.dp))
+                book.isFinished -> Box(
+                    Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(Color(0xFF2E7D4F)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.Check, "Finished", tint = Color.White, modifier = Modifier.size(14.dp)) }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         ProgressLine(book.progress, visible = book.lastOpenedAt > 0)
         Spacer(Modifier.height(6.dp))
@@ -391,7 +445,7 @@ private fun ProgressLine(progress: Float, visible: Boolean = true) {
 private object CoverCache : LruCache<String, ImageBitmap>(48)
 
 @Composable
-private fun Cover(library: Library, book: Book, modifier: Modifier) {
+private fun Cover(library: Library, book: Book, modifier: Modifier, badge: (@Composable BoxScope.() -> Unit)? = null) {
     val image by produceState<ImageBitmap?>(CoverCache.get(book.id), book.id) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
@@ -399,11 +453,12 @@ private fun Cover(library: Library, book: Book, modifier: Modifier) {
             }?.also { CoverCache.put(book.id, it) }
         }
     }
-    val shape = RoundedCornerShape(4.dp)
+    // Square at the spine, rounded at the fore-edge, like a real book.
+    val shape = RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 7.dp, bottomEnd = 7.dp)
     Box(
         modifier
             .aspectRatio(0.7f)
-            .shadow(4.dp, shape)
+            .shadow(6.dp, shape)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape),
@@ -422,7 +477,46 @@ private fun Cover(library: Library, book: Book, modifier: Modifier) {
                 modifier = Modifier.padding(10.dp),
             )
         }
+        // The crease of the spine and a soft light across the cover.
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = 0.28f),
+                    0.035f to Color.White.copy(alpha = 0.16f),
+                    0.08f to Color.Black.copy(alpha = 0.06f),
+                    0.14f to Color.Transparent,
+                    1f to Color.White.copy(alpha = 0.04f),
+                ),
+            ),
+        )
+        badge?.invoke(this)
     }
+}
+
+@Composable
+private fun Badge(text: String, bg: Color, fg: Color, modifier: Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = fg,
+        letterSpacing = 0.8.sp,
+        modifier = modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 7.dp, vertical = 2.dp),
+    )
+}
+
+/** The shelves the chips filter by. */
+private enum class Shelf(val label: String, val accepts: (Book) -> Boolean) {
+    ALL("All", { true }),
+    READING("Reading", { it.lastOpenedAt > 0 && !it.isFinished }),
+    UNREAD("Not started", { it.lastOpenedAt == 0L }),
+    FINISHED("Finished", { it.isFinished }),
+}
+
+private fun greeting(): String = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
+    in 5..11 -> "Good morning"
+    in 12..16 -> "Good afternoon"
+    else -> "Good evening"
 }
 
 @Composable

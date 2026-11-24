@@ -7,7 +7,12 @@ import com.kitaab.reader.data.PaperTheme
 
 /** How a reading theme looks: the colour around the page, and the filter applied to the page itself. */
 data class Paper(
+    /** The colour of the page itself after recolouring. */
     val background: Color,
+    /** The colour around the page, like the desk a book lies on. */
+    val desk: Color,
+    /** The colour of the back of a page being turned. */
+    val pageBack: Color,
     val chrome: Color,
     val onChrome: Color,
     val muted: Color,
@@ -34,6 +39,8 @@ private fun remap(ink: Color, paper: Color): ColorFilter {
 fun paperFor(theme: PaperTheme): Paper = when (theme) {
     PaperTheme.DAY -> Paper(
         background = Color(0xFFFFFFFF),
+        desk = Color(0xFFE9E5DE),
+        pageBack = Color(0xFFF4F2EE),
         chrome = Color(0xFFF7F5F1),
         onChrome = Color(0xFF1C1B19),
         muted = Color(0xFF8A857C),
@@ -42,6 +49,8 @@ fun paperFor(theme: PaperTheme): Paper = when (theme) {
     )
     PaperTheme.SEPIA -> Paper(
         background = Color(0xFFF5ECD7),
+        desk = Color(0xFFDCCCA8),
+        pageBack = Color(0xFFEDE2C8),
         chrome = Color(0xFFEDE1C6),
         onChrome = Color(0xFF3B2B19),
         muted = Color(0xFF8C7655),
@@ -50,6 +59,8 @@ fun paperFor(theme: PaperTheme): Paper = when (theme) {
     )
     PaperTheme.NIGHT -> Paper(
         background = Color(0xFF121212),
+        desk = Color(0xFF050505),
+        pageBack = Color(0xFF1C1C1C),
         chrome = Color(0xFF1E1E1E),
         onChrome = Color(0xFFE2DED6),
         muted = Color(0xFF8E8A83),

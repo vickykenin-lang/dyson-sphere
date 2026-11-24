@@ -77,7 +77,7 @@ fun SettingsSheet(settings: ReaderSettings, onChange: (ReaderSettings) -> Unit, 
             Text("Page turning", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(12.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                val modes = listOf(PageMode.FLIP to "Swipe pages", PageMode.SCROLL to "Scroll down")
+                val modes = listOf(PageMode.CURL to "Book", PageMode.SLIDE to "Slide", PageMode.SCROLL to "Scroll")
                 modes.forEachIndexed { i, (m, label) ->
                     SegmentedButton(
                         selected = settings.mode == m,
@@ -88,12 +88,17 @@ fun SettingsSheet(settings: ReaderSettings, onChange: (ReaderSettings) -> Unit, 
             }
 
             Spacer(Modifier.height(16.dp))
+            SwitchRow(
+                "Fit text to screen",
+                settings.cropMargins,
+                subtitle = "Trims the empty margins of each page so the words look bigger",
+            ) { onChange(settings.copy(cropMargins = it)) }
             SwitchRow("Volume buttons turn pages", settings.volumeKeysTurnPages) { onChange(settings.copy(volumeKeysTurnPages = it)) }
             SwitchRow("Keep screen on while reading", settings.keepScreenOn) { onChange(settings.copy(keepScreenOn = it)) }
 
             Spacer(Modifier.height(8.dp))
             Text(
-                "Tip: tap the left or right edge to turn a page, the middle for this menu. Pinch to zoom.",
+                "Tip: drag a page from its edge to turn it like paper, or tap the left or right edge. Tap the middle for this menu. Pinch to zoom.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -130,12 +135,17 @@ private fun ThemeSwatch(theme: PaperTheme, label: String, selected: Boolean, mod
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(label: String, checked: Boolean, subtitle: String? = null, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }

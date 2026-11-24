@@ -7,6 +7,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,8 +90,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** A request to move to [page]; [animate] for one-page turns, instant for jumps. */
-data class Jump(val page: Int, val animate: Boolean)
+/** Turn [delta] pages from wherever the reader is (animated), or jump straight to [page]. */
+data class Jump(val page: Int = -1, val delta: Int = 0)
 
 @Composable
 fun ReaderScreen(vm: AppViewModel, bookId: String, snackbar: SnackbarHostState) {
@@ -93,7 +101,7 @@ fun ReaderScreen(vm: AppViewModel, bookId: String, snackbar: SnackbarHostState) 
 
     BackHandler { vm.closeReader() }
 
-    Box(Modifier.fillMaxSize().background(paper.background)) {
+    Box(Modifier.fillMaxSize().background(paper.desk)) {
         when (val state = vm.readerState) {
             is ReaderState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = paper.muted)
             is ReaderState.Error -> ErrorView(state.message, paper, onBack = vm::closeReader)
@@ -115,9 +123,12 @@ private fun Reader(vm: AppViewModel, book: Book, doc: PdfDocument, settings: Rea
     val jumps = remember { MutableSharedFlow<Jump>(extraBufferCapacity = 8) }
 
     val currentPage by rememberUpdatedState(page)
-    fun goTo(target: Int, animate: Boolean) {
+    fun turn(delta: Int) {
+        jumps.tryEmit(Jump(delta = delta))
+    }
+    fun jumpTo(target: Int) {
         val t = target.coerceIn(0, count - 1)
-        if (t != currentPage) jumps.tryEmit(Jump(t, animate))
+        if (t != currentPage) jumps.tryEmit(Jump(page = t))
     }
 
     // Save the reading position shortly after the page settles, and when the reader closes.
@@ -133,7 +144,7 @@ private fun Reader(vm: AppViewModel, book: Book, doc: PdfDocument, settings: Rea
     val activity = LocalView.current.context as? MainActivity
     DisposableEffect(activity, settings.volumeKeysTurnPages, count) {
         if (settings.volumeKeysTurnPages) {
-            activity?.volumeKeyHandler = { forward -> goTo(currentPage + if (forward) 1 else -1, animate = true); true }
+            activity?.volumeKeyHandler = { forward -> turn(if (forward) 1 else -1); true }
         }
         onDispose { activity?.volumeKeyHandler = null }
     }
@@ -141,16 +152,17 @@ private fun Reader(vm: AppViewModel, book: Book, doc: PdfDocument, settings: Rea
     val onTap: (Float) -> Unit = { x ->
         when {
             chrome -> { chrome = false }
-            settings.mode == PageMode.FLIP && x < 0.3f -> goTo(currentPage - 1, animate = true)
-            settings.mode == PageMode.FLIP && x > 0.7f -> goTo(currentPage + 1, animate = true)
+            settings.mode != PageMode.SCROLL && x < 0.3f -> turn(-1)
+            settings.mode != PageMode.SCROLL && x > 0.7f -> turn(1)
             else -> { chrome = true }
         }
     }
 
     Box(Modifier.fillMaxSize()) {
         when (settings.mode) {
-            PageMode.FLIP -> FlipPages(doc, startPage = page, paper = paper, jumps = jumps, onPage = { page = it }, onTap = onTap)
-            PageMode.SCROLL -> ScrollPages(doc, startPage = page, paper = paper, jumps = jumps, onPage = { page = it }, onTap = onTap)
+            PageMode.CURL -> CurlPages(doc, startPage = page, paper = paper, trim = settings.cropMargins, jumps = jumps, onPage = { page = it }, onTap = onTap)
+            PageMode.SLIDE -> FlipPages(doc, startPage = page, paper = paper, trim = settings.cropMargins, jumps = jumps, onPage = { page = it }, onTap = onTap)
+            PageMode.SCROLL -> ScrollPages(doc, startPage = page, paper = paper, trim = settings.cropMargins, jumps = jumps, onPage = { page = it }, onTap = onTap)
         }
 
         val marked = page in book.bookmarks
@@ -190,7 +202,7 @@ private fun Reader(vm: AppViewModel, book: Book, doc: PdfDocument, settings: Rea
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
         ) {
-            BottomBar(page, count, paper, onSeek = { goTo(it, animate = false) })
+            BottomBar(doc, page, count, paper, onSeek = { jumpTo(it) })
         }
     }
 
@@ -199,7 +211,7 @@ private fun Reader(vm: AppViewModel, book: Book, doc: PdfDocument, settings: Rea
         Sheet.CONTENTS -> ContentsSheet(
             book = book,
             current = page,
-            onGo = { goTo(it, animate = false); sheet = null; chrome = false },
+            onGo = { jumpTo(it); sheet = null; chrome = false },
             onRemoveBookmark = { vm.toggleBookmark(book.id, it) },
             onDismiss = { sheet = null },
         )
@@ -214,6 +226,7 @@ private fun FlipPages(
     doc: PdfDocument,
     startPage: Int,
     paper: Paper,
+    trim: Boolean,
     jumps: MutableSharedFlow<Jump>,
     onPage: (Int) -> Unit,
     onTap: (Float) -> Unit,
@@ -221,7 +234,10 @@ private fun FlipPages(
     val pager = rememberPagerState(initialPage = startPage) { doc.pageCount }
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { onPage(it) } }
     LaunchedEffect(pager) {
-        jumps.collect { j -> if (j.animate) pager.animateScrollToPage(j.page) else pager.scrollToPage(j.page) }
+        jumps.collect { j ->
+            if (j.delta != 0) pager.animateScrollToPage((pager.currentPage + j.delta).coerceIn(0, doc.pageCount - 1))
+            else pager.scrollToPage(j.page)
+        }
     }
     HorizontalPager(
         state = pager,
@@ -230,9 +246,10 @@ private fun FlipPages(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.displayCutout)
-            .padding(top = 6.dp, bottom = 26.dp),
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 28.dp),
+        pageSpacing = 16.dp,
     ) { index ->
-        PdfPage(doc, index, paper, fitScreen = true, onTap = onTap)
+        PdfPage(doc, index, paper, trim = trim, fitScreen = true, onTap = onTap)
     }
 }
 
@@ -241,6 +258,7 @@ private fun ScrollPages(
     doc: PdfDocument,
     startPage: Int,
     paper: Paper,
+    trim: Boolean,
     jumps: MutableSharedFlow<Jump>,
     onPage: (Int) -> Unit,
     onTap: (Float) -> Unit,
@@ -256,7 +274,10 @@ private fun ScrollPages(
         }.collect { onPage(it) }
     }
     LaunchedEffect(list) {
-        jumps.collect { j -> if (j.animate) list.animateScrollToItem(j.page) else list.scrollToItem(j.page) }
+        jumps.collect { j ->
+            if (j.delta != 0) list.animateScrollToItem((list.firstVisibleItemIndex + j.delta).coerceIn(0, doc.pageCount - 1))
+            else list.scrollToItem(j.page)
+        }
     }
     LazyColumn(
         state = list,
@@ -265,7 +286,7 @@ private fun ScrollPages(
         modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout),
     ) {
         items(doc.pageCount, key = { it }) { index ->
-            PdfPage(doc, index, paper, fitScreen = false, onTap = onTap)
+            PdfPage(doc, index, paper, trim = trim, fitScreen = false, onTap = onTap)
         }
     }
 }
@@ -304,38 +325,77 @@ private fun TopBar(
 }
 
 @Composable
-private fun BottomBar(page: Int, count: Int, paper: Paper, onSeek: (Int) -> Unit) {
+private fun BottomBar(doc: PdfDocument, page: Int, count: Int, paper: Paper, onSeek: (Int) -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(page.toFloat()) }
     val value = if (dragging) dragValue else page.toFloat()
     val shown = value.toInt() + 1
 
-    Surface(color = paper.chrome, contentColor = paper.onChrome, shadowElevation = 2.dp) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Page $shown of $count", style = MaterialTheme.typography.labelLarge)
-                val left = count - shown
-                Text(
-                    if (left == 0) "Last page" else "$left page${if (left == 1) "" else "s"} left · ${(shown * 100f / count).toInt()}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = paper.muted,
-                )
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // A small picture of the page you are about to jump to.
+        AnimatedVisibility(dragging, enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
+            PagePreview(doc, shown - 1, paper)
+        }
+        Surface(color = paper.chrome, contentColor = paper.onChrome, shadowElevation = 2.dp) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Page $shown of $count", style = MaterialTheme.typography.labelLarge)
+                    val left = count - shown
+                    Text(
+                        if (left == 0) "Last page" else "$left page${if (left == 1) "" else "s"} left · ${(shown * 100f / count).toInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = paper.muted,
+                    )
+                }
+                if (count > 1) {
+                    Slider(
+                        value = value,
+                        onValueChange = { dragging = true; dragValue = it },
+                        onValueChangeFinished = { dragging = false; onSeek(dragValue.toInt()) },
+                        valueRange = 0f..(count - 1).toFloat(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = Amber,
+                            activeTrackColor = Amber,
+                            inactiveTrackColor = paper.muted.copy(alpha = 0.35f),
+                        ),
+                    )
+                } else {
+                    Spacer(Modifier.height(12.dp))
+                }
             }
-            if (count > 1) {
-                Slider(
-                    value = value,
-                    onValueChange = { dragging = true; dragValue = it },
-                    onValueChangeFinished = { dragging = false; onSeek(dragValue.toInt()) },
-                    valueRange = 0f..(count - 1).toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Amber,
-                        activeTrackColor = Amber,
-                        inactiveTrackColor = paper.muted.copy(alpha = 0.35f),
-                    ),
-                )
-            } else {
-                Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun PagePreview(doc: PdfDocument, index: Int, paper: Paper) {
+    val widthPx = with(LocalDensity.current) { 120.dp.roundToPx() }
+    var bmp by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(index) {
+        delay(50) // skip pages flicked past quickly
+        doc.render(index, widthPx)?.let { bmp = it }
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = paper.chrome,
+        contentColor = paper.onChrome,
+        shadowElevation = 8.dp,
+        modifier = Modifier.padding(bottom = 12.dp),
+    ) {
+        Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier
+                    .width(120.dp)
+                    .aspectRatio(doc.aspect(index))
+                    .background(paper.background),
+            ) {
+                bmp?.let {
+                    val image = remember(it) { it.asImageBitmap() }
+                    Image(image, null, colorFilter = paper.filter, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                }
             }
+            Spacer(Modifier.height(6.dp))
+            Text("Page ${index + 1}", style = MaterialTheme.typography.labelLarge)
         }
     }
 }
