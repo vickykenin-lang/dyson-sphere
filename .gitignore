@@ -3,8 +3,3 @@ __pycache__/
 dist/
 dist2/
 .venv/
-
-# Instagram reels scraper: login session and scraped data must never be committed
-ig_profile/
-reels_data.csv
-reels_data.jsonl
